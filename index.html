@@ -36,6 +36,7 @@
   var KEY = 'victor-lang';
   var T = {
     en: {
+      fpsShow: 'FPS counter',
       gfx: 'Graphics', gfxFull: 'Normal', gfxLow: 'Old computer', gfxNote: 'Old computer: blurrier pictures, shorter view, fewer effects, but it runs faster.',
       tFire: 'FIRE', tJump: 'JUMP', tAlt: 'TRICK', tReload: 'RELOAD', tDash: 'DASH', tSlide: 'SLIDE', tPunch: 'PUNCH', tKick: 'KICK', tRat: 'RAT', tRotate: 'Please turn your phone sideways!', tAnyway: 'Play like this', touchHelp: 'Left thumb: move · right thumb: look around (also from the buttons) · tap a weapon at the bottom to switch · TURBO: TRICK is the right click, SLIDE in the air slams down, PUNCH at the right moment parries',
       parryCat: 'PARRY!',
@@ -63,6 +64,7 @@
       imgError: 'Could not load an image', startError: 'The game could not start (WebGL is required).'
     },
     hu: {
+      fpsShow: 'FPS számláló',
       gfx: 'Grafika', gfxFull: 'Normál', gfxLow: 'Régi gép', gfxNote: 'Régi gép: homályosabb képek, rövidebb látótáv, kevesebb effekt, viszont gyorsabban fut.',
       tFire: 'TŰZ', tJump: 'UGRÁS', tAlt: 'TRÜKK', tReload: 'TÖLTÉS', tDash: 'DASH', tSlide: 'CSÚSZÁS', tPunch: 'ÜTÉS', tKick: 'RÚGÁS', tRat: 'PATKÁNY', tRotate: 'Fordítsd el a telefont fektetve!', tAnyway: 'Játszom így', touchHelp: 'Bal hüvelykujj: mozgás · jobb hüvelykujj: körülnézés (a gombokról is) · fegyverváltás: koppints alul a fegyverre · TURBO: a TRÜKK a jobb klikk, a CSÚSZÁS a levegőben becsapódás, a jókor nyomott ÜTÉS parry',
       parryCat: 'PARRY!',
@@ -90,6 +92,7 @@
       imgError: 'Kép betöltése sikertelen', startError: 'A játék nem tudott elindulni (WebGL szükséges).'
     },
     es: {
+      fpsShow: 'Contador de FPS',
       gfx: 'Gráficos', gfxFull: 'Normal', gfxLow: 'Ordenador antiguo', gfxNote: 'Ordenador antiguo: imágenes más borrosas, menos distancia y efectos, pero va más rápido.',
       tFire: 'FUEGO', tJump: 'SALTAR', tAlt: 'TRUCO', tReload: 'CARGAR', tDash: 'DASH', tSlide: 'DESLIZ', tPunch: 'PUÑO', tKick: 'PATADA', tRat: 'RATA', tRotate: '¡Gira el móvil en horizontal!', tAnyway: 'Jugar así', touchHelp: 'Pulgar izquierdo: moverse · pulgar derecho: mirar (también desde los botones) · toca un arma abajo para cambiar · TURBO: TRUCO es el clic derecho, DESLIZ en el aire cae en picado, PUÑO justo a tiempo hace parry',
       parryCat: '¡PARRY!',
@@ -158,11 +161,15 @@
       o.t.dispose(); o.t.image = c; o.t.needsUpdate = true;
     }
     return {
+      gl2: false,
       get low() { return low; },
       fit: function (t, i, k) { var o = { t: t, i: i, k: k || 0.25 }; list.push(o); put(o); },
       set: function (v) { low = !!v; try { localStorage.setItem('victor-lowgfx', low ? '1' : '0'); } catch (e) { /* storage blocked */ } list.forEach(put); }
     };
   })();
+
+  // what the two lamps of game.js (muzzle, explosion) do right now, for the map's own light
+  V.flash = { on: { value: 0 }, pos: { value: [new THREE.Vector3(), new THREE.Vector3()] }, col: { value: [new THREE.Color(), new THREE.Color()] }, dist: { value: new THREE.Vector2(12, 22) } };
 
   V.createWorld = function (root, mapName, big, stretch) {
     var low = V.gfx.low;
@@ -184,6 +191,7 @@
       var t = photos[id] = new THREE.Texture(), i = new Image();
       if (/^b_/.test(name)) t.magFilter = THREE.NearestFilter;      // keep the blocks blocky
       if (!noRepeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.photoName = name;
       i.onload = function () { V.gfx.fit(t, i); };
       i.src = V.assets.photos[name] || V.assets[name];
       return t;
@@ -366,16 +374,77 @@
         }
       };
     }
-    // the same light as the lamps below give, worked out once per corner
-    function bake(g, m) {
-      var n = g.attributes.normal.array, c = g.attributes.color.array, sl = Math.hypot(20, 40, 14), hemi = layout.light || 0.85;
-      for (var i = 0; i < n.length; i += 3) {
-        var x = n[i] / X, y = n[i + 1], z = n[i + 2] / X, l = Math.hypot(x, y, z) || 1, up = y / l * 0.5 + 0.5;
-        var k = hemi * (0.69 + 0.31 * up) + 0.3 * Math.max(0, (x * 20 + y * 40 + z * 14) / l / sl);
-        c[i] *= k; c[i + 1] *= k; c[i + 2] *= k;
+    function still(geo, mat) { var o = new THREE.Mesh(geo, mat); o.matrixAutoUpdate = false; scene.add(o); }
+
+    // the light of the lamps below, worked out once per corner instead of for every pixel in every frame
+    function lit(g) {
+      if (g.attributes.lit) return g.attributes.lit.array;
+      var n = g.attributes.normal.array, a = new Float32Array(n.length / 3), sl = Math.hypot(20, 40, 14), hemi = layout.light || 0.85;
+      for (var i = 0; i < a.length; i++) {
+        var x = n[i * 3] / X, y = n[i * 3 + 1], z = n[i * 3 + 2] / X, l = Math.hypot(x, y, z) || 1;
+        a[i] = hemi * (0.69 + 0.31 * (y / l * 0.5 + 0.5)) + 0.3 * Math.max(0, (x * 20 + y * 40 + z * 14) / l / sl);
       }
+      g.setAttribute('lit', new THREE.BufferAttribute(a, 1));
+      return a;
+    }
+    // muzzle flash and explosions still light up the walls (V.flash), but cost nothing while there are none
+    function baked(g, m) {
+      lit(g);
       var b = new THREE.MeshBasicMaterial({ map: m.map, vertexColors: true, side: m.side, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite, fog: m.fog, alphaTest: m.alphaTest, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits });
-      b.color = m.color; return b;
+      b.color = m.color;
+      if (low) b.onBeforeCompile = function (s) {
+        s.vertexShader = 'attribute float lit;varying float vLit;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit=lit;');
+        s.fragmentShader = 'varying float vLit;\n' + s.fragmentShader.replace('#include <output_fragment>', 'outgoingLight*=vLit;\n#include <output_fragment>');
+      }; else b.onBeforeCompile = function (s) {
+        s.uniforms.fOn = V.flash.on; s.uniforms.fPos = V.flash.pos; s.uniforms.fCol = V.flash.col; s.uniforms.fDist = V.flash.dist; s.uniforms.fX = { value: X };
+        s.vertexShader = 'attribute float lit;uniform float fX;varying float vLit;varying vec3 vWn,vWp;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit=lit;vWn=normal/vec3(fX,1.,fX);vWp=(modelMatrix*vec4(position,1.)).xyz;');
+        s.fragmentShader = 'uniform float fOn;uniform vec3 fPos[2];uniform vec3 fCol[2];uniform vec2 fDist;varying float vLit;varying vec3 vWn,vWp;\n' +
+          'vec3 flashAt(vec3 p,vec3 c,float r,vec3 n){vec3 l=p-vWp;float d=length(l),a=clamp(1.-d/r,0.,1.);return c*a*a*max(0.,dot(n,l/max(d,.001)));}\n' +
+          s.fragmentShader.replace('#include <output_fragment>', 'vec3 lamp=vec3(vLit);if(fOn>0.){vec3 n=normalize(vWn);lamp+=flashAt(fPos[0],fCol[0],fDist.x,n)+flashAt(fPos[1],fCol[1],fDist.y,n);}outgoingLight*=lamp;\n#include <output_fragment>');
+      };
+      return b;
+    }
+
+    /* old computers with WebGL 2: everything solid goes into one mesh with one stack of small photos, so that
+       the map takes a handful of draw calls instead of one per photo and cell */
+    var one = { p: [], u: [], c: [] }, stack = [null], stackTex = null;
+    function inOne(m) {
+      return !m.transparent && m.side === THREE.FrontSide && m.fog && !m.polygonOffset && (m.isMeshLambertMaterial ? !m.map || m.map.photoName && m.map.photoName !== 'art' : !m.map);
+    }
+    function gather(g, m) {
+      var a = g.attributes, l = m.isMeshLambertMaterial ? lit(g) : null, name = m.map ? m.map.photoName : null, z = stack.indexOf(name), n = a.position.count;
+      if (z < 0) z = stack.push(name) - 1;
+      for (var i = 0; i < n; i++) {
+        var k = l ? l[i] : 1;
+        one.p.push(a.position.array[i * 3], a.position.array[i * 3 + 1], a.position.array[i * 3 + 2]);
+        one.u.push(a.uv.array[i * 2], a.uv.array[i * 2 + 1], z);
+        one.c.push(a.color.array[i * 3] * k * m.color.r, a.color.array[i * 3 + 1] * k * m.color.g, a.color.array[i * 3 + 2] * k * m.color.b);
+      }
+    }
+    function drawOne() {
+      var W = 128, data = new Uint8Array(W * W * 4 * stack.length).fill(255), g = new THREE.BufferGeometry();
+      var t = stackTex = new THREE.DataArrayTexture(data, W, W, stack.length), c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; c.width = c.height = W;
+      var left = stack.length - 1;
+      stack.forEach(function (name, z) {
+        if (!name) return;
+        var i = new Image();
+        i.onload = function () {
+          x.imageSmoothingEnabled = !/^b_/.test(name); x.drawImage(i, 0, 0, W, W); var d = x.getImageData(0, 0, W, W).data;
+          for (var r = 0; r < W; r++) data.set(d.subarray(r * W * 4, (r + 1) * W * 4), (z * W + W - 1 - r) * W * 4);       // bottom row first
+          if (!--left) t.needsUpdate = true;
+        };
+        i.src = V.assets.photos[name] || V.assets[name];
+      });
+      g.setAttribute('position', new THREE.Float32BufferAttribute(one.p, 3)); g.setAttribute('uvz', new THREE.Float32BufferAttribute(one.u, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(one.c, 3));
+      var m = new THREE.MeshBasicMaterial({ vertexColors: true });
+      m.onBeforeCompile = function (s) {
+        s.uniforms.stack = { value: t };
+        s.vertexShader = 'attribute vec3 uvz;varying vec3 vUvz;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvUvz=uvz;');
+        s.fragmentShader = 'uniform mediump sampler2DArray stack;varying vec3 vUvz;\n' + s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor*=texture(stack,vUvz);');
+      };
+      cut(g, 22).forEach(function (q) { still(q, m); });
+      one = { p: [], u: [], c: [] };
     }
 
     /* ---------- build merged meshes ---------- */
@@ -394,12 +463,15 @@
       m.matrixAutoUpdate = false;
       scene.add(m);
       meshes.push(m);
-      if (!low) return;
-      // old computers: light baked into the colours, and pieces that are left out when they are not in view
-      var mt = mats[name].isMeshLambertMaterial ? bake(g, mats[name]) : mats[name];
-      m.visible = false;                           // only for shots
-      cut(g, 45, 1500).forEach(function (c) { var o = new THREE.Mesh(c, mt); o.matrixAutoUpdate = false; scene.add(o); });
+      var mt = mats[name];
+      if (low) {
+        m.visible = false;                         // only for shots
+        if (V.gfx.gl2 && inOne(mt)) { gather(g, mt); return; }
+        var bm = mt.isMeshLambertMaterial ? baked(g, mt) : mt;       // adds an attribute, so before cutting
+        cut(g, 45, 1500).forEach(function (c) { still(c, bm); });
+      } else if (mt.isMeshLambertMaterial && mt.side === THREE.FrontSide) m.material = baked(g, mt);
     });
+    if (one.p.length) drawOne();
 
     var DUST = low ? 0 : 220, dustPos = new Float32Array(DUST * 3);
     for (var i = 0; i < DUST; i++) dustPos.set([rr(2 - SIZE, SIZE - 2), rr(0.3, 8), rr(2 - SIZE, SIZE - 2)], i * 3);
@@ -516,7 +588,7 @@
     }
     /* the photos and their materials' textures stay cached */
     function dispose() {
-      root.remove(scene);
+      root.remove(scene); if (stackTex) stackTex.dispose();
       scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (o.shadow && o.shadow.map) o.shadow.map.dispose(); });
     }
     var AXES = ['x', 'y', 'z'];
@@ -4657,6 +4729,7 @@
     '.vh-guns img{height:calc(var(--u)*7);max-width:100%;object-fit:contain}.vh-guns b{color:#00f;font-size:1.15em}.vh-guns em{color:red}.vh-guns small{font-size:.95em;line-height:1.25}',
     '.vh-yt{position:relative;display:block;width:fit-content;margin:0 auto;cursor:pointer;pointer-events:auto}.vh-yt svg{position:absolute;right:6%;bottom:9%;width:calc(var(--u)*2.5);height:auto;filter:drop-shadow(0 1px 2px #000)}.vh-yt:hover svg{transform:scale(1.2)}.vh-yt:focus-visible{outline:3px solid #ff0}',
     '.vh-ov .vh-fxrow,.vh-ov .vh-langs{margin-bottom:calc(var(--u)*1.6)}.vh-gfxnote{font-size:calc(var(--u)*1.5);margin-bottom:calc(var(--u)*2)}',
+    '.vh-fps{position:absolute;left:calc(var(--u)*15);top:var(--u);display:none;background:rgba(0,0,0,.7);color:#0f0;font:bold calc(var(--u)*1.7) "Courier New",monospace;padding:2px 6px}.vh-two{display:flex;justify-content:center;gap:calc(var(--u)*6)}',
     '.vh .vh-huge{display:block;margin:0 auto 10px;padding:6px 22px;font-size:calc(var(--u)*2)}.vh .vh-huge small{display:block;font-size:.65em}.vh .vh-huge[aria-pressed=true]{background:#ff0}',
     '.vh-arsenal .vh-panel{width:97vw}.vh-arsenal .vh-guns{grid-template-columns:repeat(8,1fr);gap:5px;margin-bottom:6px}.vh .vh-arsenal .vh-guns button{padding:6px 2px;gap:2px;font-size:calc(var(--u)*1.35)}',
     '.vh-arsenal .vh-guns img{height:calc(var(--u)*6.5)}.vh-arsenal .vh-guns small{display:none}.vh-desc{background:#ddd;border:3px outset #fff;color:#000;min-height:calc(var(--u)*7.2);padding:6px 14px;margin:0 auto 8px;max-width:92%;text-align:center;font-size:calc(var(--u)*1.7);line-height:1.3;box-sizing:border-box}.vh-desc b{color:#00f;display:block}.vh .vh-arsenal .vh-title{font-size:calc(var(--u)*2.8);margin:0}.vh .vh-arsenal .vh-sub{margin:0 0 4px;font-size:calc(var(--u)*1.5)}',
@@ -4739,6 +4812,7 @@
     el.score = make('vh-card vh-score', '<div class="vh-label">' + tx('score') + '</div><div class="vh-big vh-out">0</div>', root);
     el.boss = make('vh-boss', '<div class="vh-name vh-out">' + tx('boss') + '</div><div class="vh-bar"><div class="vh-fill"></div></div>', root);
     el.msg = make('vh-msg vh-out', '', root);
+    el.fps = make('vh-fps', '', root);
 
     el.health = make('vh-card vh-health', '<div class="vh-label">' + tx('health') + '</div><div class="vh-hrow">' + HEART +
       '<div class="vh-bar"><div class="vh-fill"></div></div><div class="vh-big vh-out">100</div></div>', root);
@@ -4762,7 +4836,7 @@
     buildPick();
     buildMaps();
     el.end = overlay('<div class="vh-endbody"></div>', [['again', 'onRestart'], ['menu', 'onMenu', true], ['settings', openSettings, true]]);
-    el.settings = overlay('<h1 class="vh-title vh-out">' + tx('settings') + '</h1><p class="vh-sub vh-out">' + tx('language') + '</p><div class="vh-langs"></div><p class="vh-sub vh-out">' + tx('flashes') + '</p><div class="vh-langs vh-fxrow"></div><p class="vh-sub vh-out">' + tx('gfx') + '</p><div class="vh-langs vh-gfxrow"></div><p class="vh-gfxnote vh-out">' + tx('gfxNote') + '</p>',
+    el.settings = overlay('<h1 class="vh-title vh-out">' + tx('settings') + '</h1><p class="vh-sub vh-out">' + tx('language') + '</p><div class="vh-langs"></div><div class="vh-two"><div><p class="vh-sub vh-out">' + tx('flashes') + '</p><div class="vh-langs vh-fxrow"></div></div><div><p class="vh-sub vh-out">' + tx('fpsShow') + '</p><div class="vh-langs vh-fpsrow"></div></div></div><p class="vh-sub vh-out">' + tx('gfx') + '</p><div class="vh-langs vh-gfxrow"></div><p class="vh-gfxnote vh-out">' + tx('gfxNote') + '</p>',
       [['back', closeSettings]]);
     el.settings.style.zIndex = 51;
     if (V.assets && V.assets.photos) [el.menu, el.pause, el.end, el.settings, el.pick, el.maps].forEach(function (o, i) {
@@ -4782,6 +4856,9 @@
         try { localStorage.setItem('victor-lowfx', o[1]); } catch (e) { /* storage blocked */ }
         markFx();
       }, true).dataset.fx = o[1];
+    });
+    [['on', true], ['off', false]].forEach(function (o) {
+      button(q(el.settings, '.vh-fpsrow'), o[0], function () { fpsOn = o[1]; try { localStorage.setItem('victor-fps', fpsOn ? '1' : '0'); } catch (e) { /* storage blocked */ } markFx(); }, true).dataset.fps = o[1];
     });
     [['gfxFull', '0'], ['gfxLow', '1']].forEach(function (o) {
       button(q(el.settings, '.vh-gfxrow'), o[0], function () { if (V.gfx.low !== (o[1] === '1') && cb.onGfx) cb.onGfx(o[1] === '1'); markFx(); }, true).dataset.gfx = o[1];
@@ -4907,6 +4984,8 @@
   }
 
   // ---- eye candy: full-screen flash, speed lines, word-art pop-ups
+  var fpsOn = false;
+  try { fpsOn = localStorage.getItem('victor-fps') === '1'; } catch (e) { /* storage blocked */ }
   var lowFx = false, lastFlash = -1e9;
   try { lowFx = localStorage.getItem('victor-lowfx') === '1'; } catch (e) { /* storage blocked */ }
 
@@ -4944,10 +5023,13 @@
 
   function markFx() {
     el.settings.querySelectorAll('[data-fx]').forEach(function (b) { b.setAttribute('aria-pressed', (b.dataset.fx === '1') === lowFx); });
+    el.settings.querySelectorAll('[data-fps]').forEach(function (b) { b.setAttribute('aria-pressed', (b.dataset.fps === 'true') === fpsOn); });
+    el.fps.style.display = fpsOn ? 'block' : 'none';
     el.settings.querySelectorAll('[data-gfx]').forEach(function (b) { b.setAttribute('aria-pressed', (b.dataset.gfx === '1') === V.gfx.low); });
   }
 
 
+  function setFps(n) { if (fpsOn && changed('fps', n)) { el.fps.textContent = n + ' FPS'; el.fps.style.color = n >= 50 ? '#0f0' : n >= 30 ? '#ff0' : '#f55'; } }
   var speedAt = 0;
   function setSpeed(kmh, bonus) {
     if (V.gfx.low) { var now = performance.now(); if (now - speedAt < 150) return; speedAt = now; }      // every new text costs a layout
@@ -5137,7 +5219,7 @@
 
   V.hud = {
     init: init, showMenu: showMenu, showPause: showPause, showEnd: showEnd, hideOverlays: hideOverlays,
-    setHealth: setHealth, setAmmo: setAmmo, setWeapon: setWeapon, setLoadout: setLoadout, setCombo: setCombo, flash: flash, reset: reset, setLines: setLines, setSpeed: setSpeed, isLowFx: function () { return lowFx; }, pop: pop, setGrenades: setGrenades, setGrenadeCooldown: setGrenadeCooldown, setScore: setScore, setWave: setWave,
+    setHealth: setHealth, setAmmo: setAmmo, setWeapon: setWeapon, setLoadout: setLoadout, setCombo: setCombo, flash: flash, reset: reset, setLines: setLines, setSpeed: setSpeed, setFps: setFps, isLowFx: function () { return lowFx; }, pop: pop, setGrenades: setGrenades, setGrenadeCooldown: setGrenadeCooldown, setScore: setScore, setWave: setWave,
     setBoss: setBoss, message: message, damage: damage, hitmarker: hitmarker, setCrosshair: setCrosshair,
     setGunVisible: setGunVisible
   };
@@ -5476,11 +5558,11 @@
   }
 
   // ---------------------------------------------------------------- tracers + bullet marks
-  const tracers = [], marks = [];
-  let markHead = 0;
+  const tracers = []; let marks;
+  let markHead = 0, markQ;
   const Zup = { z: null, y: null };
   function initShots() {
-    Zup.z = new T3.Vector3(0, 0, 1); 
+    markQ = new T3.Quaternion(); Zup.z = new T3.Vector3(0, 0, 1); 
     const g = new T3.BoxGeometry(1, 1, 1), mg = new T3.CircleGeometry(1, 8);
     for (let i = 0; i < 28; i++) {
       const m = new T3.Mesh(g, new T3.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: .85, blending: T3.AdditiveBlending, depthWrite: false, fog: false }));
@@ -5488,7 +5570,7 @@
       tracers.push({ m, on: false, d: 0, len: 0, from: new T3.Vector3(), dir: new T3.Vector3() });
     }
     const mm = new T3.MeshBasicMaterial({ color: 0x1b1614, transparent: true, opacity: .6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    for (let i = 0; i < 60; i++) { const m = new T3.Mesh(mg, mm); m.visible = false; scene.add(m); marks.push(m); }
+    marks = new T3.InstancedMesh(mg, mm, 60); marks.count = 0; marks.frustumCulled = false; scene.add(marks);
   }
   function addTracer(from, to, big) {
     const t = tracers.find((q) => !q.on); if (!t) return;
@@ -6160,7 +6242,7 @@
     const p = h.point; let nx = -dir.x, ny = -dir.y, nz = -dir.z;
     if (h.face) {
       tA.copy(h.face.normal).transformDirection(h.object.matrixWorld); if (tA.dot(dir) > 0) tA.negate(); nx = tA.x; ny = tA.y; nz = tA.z;
-      if (!h.object.isInstancedMesh) { const m = marks[markHead]; markHead = (markHead + 1) % (V.gfx.low ? 12 : marks.length); m.visible = true; m.position.copy(p).addScaledVector(tA, .012); m.quaternion.setFromUnitVectors(Zup.z, tA); m.scale.setScalar(rnd(.035, .055)); }
+      if (!h.object.isInstancedMesh) { const s = rnd(.035, .055); marks.setMatrixAt(markHead, tM.compose(tB.copy(p).addScaledVector(tA, .012), markQ.setFromUnitVectors(Zup.z, tA), tC.set(s, s, s))); marks.instanceMatrix.needsUpdate = true; marks.count = Math.max(marks.count, markHead + 1); markHead = (markHead + 1) % 60; }
     }
     for (let i = 0; i < 5; i++) fx.emit(SPARK, p.x + nx * .05, p.y + ny * .05, p.z + nz * .05, nx * 3 + rnd(-2, 2), ny * 3 + rnd(-.5, 2.5), nz * 3 + rnd(-2, 2), rnd(.05, .1), rnd(.15, .35), pick([0xffe28a, 0xffb347, 0xffffff]), { g: 9 });
     fx.emit(FUR, p.x + nx * .1, p.y + ny * .1, p.z + nz * .1, nx * .6, ny * .6 + .3, nz * .6, .2, .45, 0xcfc6b8, { grow: .7, a: .45 });
@@ -6822,7 +6904,7 @@
     while (rats.length) removeRat(rats.length - 1); G.rats = 0; G.ratT = 0; hud('setGrenadeCooldown', 0); giveRats(RAT.start);
     while (enemies.length) removeEnemy(enemies.length - 1); while (yarns.length) scene.remove(yarns.pop().m); while (pickups.length) removePickup(pickups.length - 1);
     while (shocks.length) { const s = shocks.pop(); scene.remove(s.m); s.m.material.dispose(); }
-    for (const t of tracers) { t.on = false; t.m.visible = false; } for (const m of marks) m.visible = false; fx.clear();
+    for (const t of tracers) { t.on = false; t.m.visible = false; } marks.count = markHead = 0; fx.clear();
     Object.assign(G, { met: {}, time: 0, wave: 0, score: 0, kills: 0, streak: 0, streakT: 0, breakT: 2.2, waveActive: false, spawnT: 0, queue: [], pickupT: 4, shake: 0, endT: 0, win: false, boss: null, meowT: 2, navT: 0 }); lastRemain = -1;
     player.pos.copy(world.playerStart); player.vel.set(0, 0, 0); Object.assign(player, { yaw: 0, pitch: 0, hp: player.maxHp, onGround: true, recoil: 0, bob: 0, camY: player.pos.y, invuln: 0, sprinting: false, land: 0, roll: 0 });
     for (const k of ALL) guns[k] = { mag: WEAPONS[k].mag, reserve: WEAPONS[k].start, unlocked: WEAPONS[k].unlock <= 1 };
@@ -6919,16 +7001,20 @@
     const px = Math.tan(spreadNow()) / Math.tan(BASE_FOV * Math.PI / 360) * innerHeight / 2; if (Math.abs(px - (ui.cross || 0)) > .5) { ui.cross = px; hud('setCrosshair', px); }
   }
   // slow frames are split, otherwise a dash would go through walls at low frame rates
-  function step(dt) { for (let n = Math.max(1, Math.ceil(dt * 59)), i = 0; i < n && G.mode === 'playing'; i++) tick(dt / n); }
-  function render() { renderer.render(scene, camera); }
+  function step(dt) { for (let n = Math.max(1, Math.ceil(dt * 59 - .25)), i = 0; i < n && G.mode === 'playing'; i++) tick(dt / n); }
+  function render() {
+    const F = V.flash; let on = 0;
+    [muzzleLight, boomLight].forEach((l, i) => { const k = l.visible ? l.intensity : 0; if (k > 0) { on = 1; F.pos.value[i].copy(l.position); F.dist.value.setComponent(i, l.distance); } F.col.value[i].copy(l.color).multiplyScalar(k); });
+    F.on.value = on; renderer.render(scene, camera);
+  }
+  // frames a second, shown twice a second if the setting is on
+  const fps = { n: 0, t: 0 };
+  function countFps(ms) { fps.n++; fps.t += ms; if (fps.t < 500) return; hud('setFps', Math.round(fps.n * 1000 / fps.t)); fps.n = fps.t = 0; }
   function frame(now) {
-    requestAnimationFrame(frame); const dt = clamp((now - lastFrame) / 1000, 0, .05); if (G.mode === 'playing') tuneRes(now - lastFrame); lastFrame = now;
+    requestAnimationFrame(frame); const dt = clamp((now - lastFrame) / 1000, 0, .05); if (G.mode === 'playing') { tuneRes(now - lastFrame); countFps(now - lastFrame); } lastFrame = now;
     const wait = V.touch.sync(G.mode === 'playing', mode);
     if (G.mode === 'playing') { if (!wait && (!V.game || !V.game.manual)) step(dt * (G.win && G.endT > 3 ? .35 : 1)); }
-    else if (G.mode === 'menu' || G.mode === 'loading') {   // slow orbit behind the menu
-      G.time += dt; if (world.update) world.update(dt, G.time); const a = G.time * .07, r = (world.size || 30) * .62; camera.position.set(Math.sin(a) * r, 7.5, Math.cos(a) * r); camera.lookAt(0, 1.5, 0);
-    }
-    if (G.mode !== 'loading') render();
+    if (G.mode === 'playing') render();         // the menus cover the whole screen, nothing to draw behind them
   }
 
   function startMap() {
@@ -6942,7 +7028,7 @@
     scene = new T3.Scene(); camera = new T3.PerspectiveCamera(BASE_FOV, innerWidth / innerHeight, .08, 260); camera.rotation.order = 'YXZ'; raycaster = new T3.Raycaster();
     player.pos = v1(); player.vel = v1(); tA = v1(); tB = v1(); tC = v1(); tD = v1(); tM = new T3.Matrix4();
     for (const k in V.foes || {}) KINDS[k] = V.foes[k].stats;
-    world = V.createWorld(scene, startMap()); makeTextures();
+    V.gfx.gl2 = renderer.capabilities.isWebGL2; world = V.createWorld(scene, startMap()); makeTextures();
     muzzleLight = new T3.PointLight(0xffc870, 0, 12, 2); scene.add(muzzleLight); boomLight = new T3.PointLight(0xffffff, 0, 22, 2); scene.add(boomLight); lights();
     catGeo = new T3.PlaneGeometry(1, 1); catGeo.translate(0, .5, 0); flatGeo = new T3.PlaneGeometry(1, 1); flatGeo.rotateX(-Math.PI / 2);
     yarnGeo = new T3.SphereGeometry(1, 16, 12); for (let i = 0; i < 4; i++) yarnMats.push(new T3.MeshBasicMaterial({ map: yarnTex }));
