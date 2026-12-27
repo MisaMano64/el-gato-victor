@@ -1,7 +1,7 @@
 # Photo credits
 
-All photos are CC0 or public domain according to their source page.
-victor.png and rat.png are the user's own files (rat: from the local bigrat desktop theme); their licence was not checked.
+All photos in the tables are CC0 or public domain according to their source page. The two exceptions:
+victor.png is a cat photo that circulates on the internet, best known from the YouTube channel https://www.youtube.com/@el.gato.victor; its photographer and licence are not known. rat.png is the rat from bigrat.monster, free to use according to the game's owner.
 
 | used as | title | author | licence | source |
 |---|---|---|---|---|

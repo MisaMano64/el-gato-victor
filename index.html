@@ -4566,6 +4566,7 @@
     '.vh-guns{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}',
     '.vh .vh-guns button{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px;font-size:calc(var(--u)*1.35);white-space:normal}',
     '.vh-guns img{height:calc(var(--u)*7);max-width:100%;object-fit:contain}.vh-guns b{color:#00f;font-size:1.15em}.vh-guns em{color:red}.vh-guns small{font-size:.95em;line-height:1.25}',
+    '.vh-yt{position:relative;display:block;width:fit-content;margin:0 auto;cursor:pointer;pointer-events:auto}.vh-yt svg{position:absolute;right:6%;bottom:9%;width:calc(var(--u)*2.5);height:auto;filter:drop-shadow(0 1px 2px #000)}.vh-yt:hover svg{transform:scale(1.2)}.vh-yt:focus-visible{outline:3px solid #ff0}',
     '.vh .vh-huge{display:block;margin:0 auto 10px;padding:6px 22px;font-size:calc(var(--u)*2)}.vh .vh-huge small{display:block;font-size:.65em}.vh .vh-huge[aria-pressed=true]{background:#ff0}',
     '.vh-arsenal .vh-panel{width:97vw}.vh-arsenal .vh-guns{grid-template-columns:repeat(8,1fr);gap:5px;margin-bottom:6px}.vh .vh-arsenal .vh-guns button{padding:6px 2px;gap:2px;font-size:calc(var(--u)*1.35)}',
     '.vh-arsenal .vh-guns img{height:calc(var(--u)*6.5)}.vh-arsenal .vh-guns small{display:none}.vh-desc{background:#ddd;border:3px outset #fff;color:#000;min-height:calc(var(--u)*7.2);padding:6px 14px;margin:0 auto 8px;max-width:92%;text-align:center;font-size:calc(var(--u)*1.7);line-height:1.3;box-sizing:border-box}.vh-desc b{color:#00f;display:block}.vh .vh-arsenal .vh-title{font-size:calc(var(--u)*2.8);margin:0}.vh .vh-arsenal .vh-sub{margin:0 0 4px;font-size:calc(var(--u)*1.5)}',
@@ -4661,7 +4662,8 @@
     el.combo = make('vh-card vh-combo', '<div class="vh-label">' + tx('combo') + '</div><div class="vh-rank"></div><div class="vh-bar"><div class="vh-fill"></div></div><div class="vh-label vh-dash"></div><div class="vh-speed"></div>', root);
 
     var turboHelp = '<p class="vh-turbo">' + tx('turboHelp') + '</p>';
-    var face = V.assets && V.assets.victor ? '<img class="vh-face" alt="Victor" src="' + V.assets.victor + '">' : '';
+    var face = V.assets && V.assets.victor ? '<a class="vh-yt" href="https://www.youtube.com/watch?v=zVUC52BDiGI" target="_blank" rel="noopener noreferrer" aria-label="El Gato Víctor, YouTube" title="El Gato Víctor, YouTube">' +
+      '<img class="vh-face" alt="Victor" draggable="false" src="' + V.assets.victor + '"><svg viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></a>' : '';
     el.menu = overlay(face + '<h1 class="vh-title vh-out">El Gato Victor</h1>' +
       '<p class="vh-game">' + tx('subtitle') + '</p><p class="vh-sub vh-out">' + tx('intro') + '</p>' + controls() + turboHelp,
       [['modeClassic', function () { showMaps(false); }], ['modeTurbo', function () { showMaps(true); }], ['settings', openSettings, true]]);
