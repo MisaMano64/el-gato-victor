@@ -36,6 +36,7 @@
   var KEY = 'victor-lang';
   var T = {
     en: {
+      tFire: 'FIRE', tJump: 'JUMP', tAlt: 'TRICK', tReload: 'RELOAD', tDash: 'DASH', tSlide: 'SLIDE', tPunch: 'PUNCH', tKick: 'KICK', tRat: 'RAT', tRotate: 'Please turn your phone sideways!', tAnyway: 'Play like this', touchHelp: 'Left thumb: move · right thumb: look around (also from the buttons) · tap a weapon at the bottom to switch · TURBO: TRICK is the right click, SLIDE in the air slams down, PUNCH at the right moment parries',
       parryCat: 'PARRY!',
       speedDmg: '+{n}% damage',
       huge: 'Giant map:', on: 'ON', off: 'OFF', hugeOn: '180 × 180 m, twice as long and wide, same height', hugeOff: '90 × 90 m',
@@ -61,6 +62,7 @@
       imgError: 'Could not load an image', startError: 'The game could not start (WebGL is required).'
     },
     hu: {
+      tFire: 'TŰZ', tJump: 'UGRÁS', tAlt: 'TRÜKK', tReload: 'TÖLTÉS', tDash: 'DASH', tSlide: 'CSÚSZÁS', tPunch: 'ÜTÉS', tKick: 'RÚGÁS', tRat: 'PATKÁNY', tRotate: 'Fordítsd el a telefont fektetve!', tAnyway: 'Játszom így', touchHelp: 'Bal hüvelykujj: mozgás · jobb hüvelykujj: körülnézés (a gombokról is) · fegyverváltás: koppints alul a fegyverre · TURBO: a TRÜKK a jobb klikk, a CSÚSZÁS a levegőben becsapódás, a jókor nyomott ÜTÉS parry',
       parryCat: 'PARRY!',
       speedDmg: '+{n}% sebzés',
       huge: 'Óriás pálya:', on: 'BE', off: 'KI', hugeOn: '180 × 180 m, kétszer olyan hosszú és széles, ugyanolyan magas', hugeOff: '90 × 90 m',
@@ -86,6 +88,7 @@
       imgError: 'Kép betöltése sikertelen', startError: 'A játék nem tudott elindulni (WebGL szükséges).'
     },
     es: {
+      tFire: 'FUEGO', tJump: 'SALTAR', tAlt: 'TRUCO', tReload: 'CARGAR', tDash: 'DASH', tSlide: 'DESLIZ', tPunch: 'PUÑO', tKick: 'PATADA', tRat: 'RATA', tRotate: '¡Gira el móvil en horizontal!', tAnyway: 'Jugar así', touchHelp: 'Pulgar izquierdo: moverse · pulgar derecho: mirar (también desde los botones) · toca un arma abajo para cambiar · TURBO: TRUCO es el clic derecho, DESLIZ en el aire cae en picado, PUÑO justo a tiempo hace parry',
       parryCat: '¡PARRY!',
       speedDmg: '+{n}% de daño',
       huge: 'Mapa gigante:', on: 'SÍ', off: 'NO', hugeOn: '180 × 180 m, el doble de largo y ancho, igual de alto', hugeOff: '90 × 90 m',
@@ -4654,14 +4657,14 @@
       '<div class="vh-bar"><div class="vh-fill"></div></div><div class="vh-big vh-out">100</div></div>', root);
 
     var right = make('vh-right', '', root);
-    el.rats = make('vh-card vh-rats', '<div class="vh-label">' + tx('grenades') + ' [G]</div><img alt="" src="' + (V.assets && V.assets.rat || '') + '"> x <b>0</b> <span class="vh-cd"></span>', right);
+    el.rats = make('vh-card vh-rats', '<div class="vh-label">' + tx('grenades') + '<span class="vh-key"> [G]</span></div><img alt="" src="' + (V.assets && V.assets.rat || '') + '"> x <b>0</b> <span class="vh-cd"></span>', right);
     el.ammo = make('vh-card vh-ammo', '<div class="vh-label vh-wname"></div><div class="vh-out"><span class="vh-mag">0</span><span class="vh-reserve"></span></div><div class="vh-reload vh-out">' + tx('reloading') + '</div>', right);
     var slots = make('vh-slots', '', right);
     el.slotBox = slots;
     setLoadout(KEYS);
     el.combo = make('vh-card vh-combo', '<div class="vh-label">' + tx('combo') + '</div><div class="vh-rank"></div><div class="vh-bar"><div class="vh-fill"></div></div><div class="vh-label vh-dash"></div><div class="vh-speed"></div>', root);
 
-    var turboHelp = '<p class="vh-turbo">' + tx('turboHelp') + '</p>';
+    var turboHelp = '<p class="vh-turbo">' + tx('turboHelp') + '</p><p class="vh-turbo vh-touchhelp">' + tx('touchHelp') + '</p>';
     var face = V.assets && V.assets.victor ? '<a class="vh-yt" href="https://www.youtube.com/watch?v=zVUC52BDiGI" target="_blank" rel="noopener noreferrer" aria-label="El Gato Víctor, YouTube" title="El Gato Víctor, YouTube">' +
       '<img class="vh-face" alt="Victor" draggable="false" src="' + V.assets.victor + '"><svg viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></a>' : '';
     el.menu = overlay(face + '<h1 class="vh-title vh-out">El Gato Victor</h1>' +
@@ -5049,6 +5052,116 @@
 
 </script>
 <script>
+/* src/touch.js */
+// Touch controls: stick on the left, drag to look on the right, buttons around the right thumb.
+// Used on phones and tablets, or as soon as somebody touches the screen; a mouse click switches it off again.
+(function () {
+  'use strict';
+  var V = window.V = window.V || {}, api, layer, stick, knob, rot, shown = false, mode = '', on = false, anyway = false, pointers = {};
+
+  // where, distance from the right and from the bottom, size (all in button sizes)
+  var BUTTONS = [
+    ['tFire', 'fire', '', .3, .95, 1.45], ['tJump', 'Space', '', 1.9, .2, 1.1],
+    ['tAlt', 'alt', 'turbo', 1.95, 1.45, 1.05], ['tReload', 'KeyR', 'classic', 1.95, 1.45, 1.05],
+    ['tDash', 'ShiftLeft', 'turbo', 3.1, .2, 1], ['tSlide', 'KeyC', 'turbo', 3.1, 1.3, 1],
+    ['tPunch', 'KeyF', 'turbo', .3, 2.55, .95], ['tKick', 'KeyE', 'turbo', 1.35, 2.65, .95],
+    ['tRat', 'KeyG', '', 2.45, 2.6, .95]
+  ];
+  var CSS = [
+    '.vt{position:fixed;inset:0;z-index:8;display:none;touch-action:none;-webkit-touch-callout:none;--b:clamp(46px,15vmin,86px)}body.vh-touch .vt.on{display:block}',
+    '@media (orientation:portrait){.vt{bottom:56px}}',
+    '.vt-b{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(200,200,200,.62);border:3px outset #fff;color:#000;font:bold calc(var(--b)*.2) Arial,"Liberation Sans",sans-serif;text-align:center;touch-action:none}',
+    '.vt-b.down{background:#ff0;border-style:inset}.vt-b[data-k=fire]{background:rgba(255,60,60,.62);font-size:calc(var(--b)*.32)}.vt-b[data-k=fire].down{background:#ff0}',
+    '.vt[data-mode=classic] [data-m=turbo],.vt[data-mode=turbo] [data-m=classic]{display:none}',
+    '.vt-stick{position:absolute;width:calc(var(--b)*2);height:calc(var(--b)*2);margin:calc(var(--b)*-1) 0 0 calc(var(--b)*-1);border-radius:50%;border:3px solid rgba(255,255,255,.6);background:rgba(0,0,0,.18);pointer-events:none}',
+    '.vt-stick i{position:absolute;left:50%;top:50%;width:calc(var(--b)*.9);height:calc(var(--b)*.9);margin:calc(var(--b)*-.45) 0 0 calc(var(--b)*-.45);border-radius:50%;background:rgba(200,200,200,.75);border:3px outset #fff}',
+    '.vt-pause{position:absolute;top:var(--u);right:calc(var(--u)*17);width:44px;height:44px;border-radius:0;font-size:20px;letter-spacing:2px}',
+    '.vt-rot{position:fixed;inset:0;z-index:40;display:none;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:20px;background:#000;color:#ff0;text-align:center;font-size:22px}.vt-rot.on{display:flex}',
+    // the HUD makes room for the thumbs
+    'body.vh-touch .vh-health{bottom:auto;top:calc(var(--u)*11.5);width:calc(var(--u)*20)}body.vh-touch .vh-health .vh-big{font-size:calc(var(--u)*2.4)}',
+    'body.vh-touch .vh-right{bottom:auto;top:calc(var(--u)*8.5);gap:4px}body.vh-touch .vh-mag{font-size:calc(var(--u)*2.8)}body.vh-touch .vh-ammo{min-width:0}body.vh-touch .vh-key{display:none}',
+    'body.vh-touch .vh-slots{position:fixed;left:50%;bottom:4px;transform:translateX(-50%);pointer-events:auto;touch-action:none}body.vh-touch .vh-right .vh-slot{min-height:42px}',
+    'body.vh-touch .vh-hud:not(.off)~.vh-trial,body.vh-touch .vh-arsenal.on~.vh-trial{display:none}body.vh-touch .vh-msg{top:calc(var(--u)*20) !important}',
+    'body.vh-touch .vh-ov.vh-arsenal{--u:clamp(7px,1.75vmin,16px);padding-bottom:0}body.vh-touch .vh-arsenal .vh-btns{position:sticky;bottom:4px}body.vh-touch .vh-arsenal .vh-guns img{height:calc(var(--u)*5)}body.vh-touch .vh-arsenal .vh-guns button{padding:2px}body.vh-touch .vh-desc{min-height:0;margin-bottom:4px;padding:3px 10px}',
+    '.vh-touchhelp{display:none}body.vh-touch .vh-touchhelp{display:block;font-size:calc(var(--u)*1.9)}body.vh-touch .vh-keys,body.vh-touch .vh-ov .vh-turbo:not(.vh-touchhelp){display:none}',
+    'body.vh-touch .vh-ov{--u:clamp(8px,2vmin,16px);touch-action:pan-y}body.vh-touch .vh-ov button{min-height:44px}'
+  ].join('\n');
+
+  function place(x, y) { stick.style.left = x + 'px'; stick.style.top = y + 'px'; }
+  function rest() { knob.style.transform = ''; stick.style.opacity = .5; stick.style.left = 'calc(var(--b)*1.6)'; stick.style.top = 'calc(100% - var(--b)*1.5)'; }
+
+  function release(id) {
+    var p = pointers[id]; if (!p) return; delete pointers[id];
+    if (p.kind === 'move') { api.move(0, 0, 0); rest(); }
+    if (p.b) { p.b.classList.remove('down'); api.up(p.b.dataset.k); }
+  }
+  function reset() { Object.keys(pointers).forEach(release); }
+
+  function down(e) {
+    if (e.pointerType === 'mouse' && e.button) return;
+    e.preventDefault();
+    var b = e.target.closest('.vt-b'), p = { kind: 'look', x: e.clientX, y: e.clientY, b: b };
+    if (b && b.dataset.k === 'pause') { api.pause(); return; }
+    if (!b && e.clientX < innerWidth * .42 && !Object.keys(pointers).some(function (k) { return pointers[k].kind === 'move'; })) { p.kind = 'move'; place(p.x, p.y); stick.style.opacity = 1; }
+    pointers[e.pointerId] = p;
+    try { layer.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
+    if (b) { b.classList.add('down'); api.down(b.dataset.k); }
+  }
+  function move(e) {
+    var p = pointers[e.pointerId]; if (!p) return;
+    var dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (p.kind === 'move') {
+      var r = stick.offsetWidth * .5, l = Math.hypot(dx, dy), k = l > r ? r / l : 1;
+      if (l > r * 1.5) { p.x = e.clientX - dx / l * r * 1.5; p.y = e.clientY - dy / l * r * 1.5; place(p.x, p.y); }       // the stick comes along
+      knob.style.transform = 'translate(' + dx * k + 'px,' + dy * k + 'px)';
+      if (l < r * .22) api.move(0, 0, 0); else api.move(-dy / l, dx / l, Math.min(1, l / r));
+      return;
+    }
+    p.x = e.clientX; p.y = e.clientY;
+    var s = Math.min(3.4, Math.max(1.6, 2700 / innerWidth)); api.look(dx * s, dy * s);       // half a screen is about half a turn
+  }
+
+  function set(v) {
+    if (on === v) return; on = v; document.body.classList.toggle('vh-touch', v); if (!v) reset();
+  }
+
+  V.touch = {
+    get on() { return on; },
+    init: function (a) {
+      api = a;
+      var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+      layer = document.createElement('div'); layer.className = 'vh vt';
+      layer.innerHTML = '<div class="vt-stick"><i></i></div><div class="vt-b vt-pause" data-k="pause" role="button" aria-label="Pause">II</div>' + BUTTONS.map(function (b) {
+        return '<div class="vt-b" role="button" data-k="' + b[1] + '"' + (b[2] ? ' data-m="' + b[2] + '"' : '') + ' style="right:calc(var(--b)*' + b[3] + ');bottom:calc(var(--b)*' + b[4] + ');width:calc(var(--b)*' + b[5] + ');height:calc(var(--b)*' + b[5] + ')"><span data-t="' + b[0] + '">' + V.t(b[0]) + '</span></div>';
+      }).join('');
+      document.body.appendChild(layer); stick = layer.querySelector('.vt-stick'); knob = stick.firstChild; rest();
+      rot = document.createElement('div'); rot.className = 'vh vt-rot'; rot.innerHTML = '<p data-t="tRotate">' + V.t('tRotate') + '</p><button type="button" data-t="tAnyway">' + V.t('tAnyway') + '</button>';
+      rot.querySelector('button').addEventListener('click', function () { anyway = true; }); document.body.appendChild(rot);
+      layer.addEventListener('pointerdown', down); layer.addEventListener('pointermove', move);
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { layer.addEventListener(n, function (e) { release(e.pointerId); }); });
+      layer.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });      // no made-up mouse events, no zoom
+      document.addEventListener('pointerdown', function (e) {
+        if (e.pointerType === 'touch') set(true); else if (e.pointerType === 'mouse' && on) { set(false); api.pause(); }
+        var s = on && e.target.closest && e.target.closest('.vh-slot'); if (s) { e.preventDefault(); api.weapon([].indexOf.call(s.parentNode.children, s)); }
+      }, true);
+      document.addEventListener('fullscreenchange', function () { if (on && !document.fullscreenElement) api.pause(); });
+      set(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
+    },
+    // full screen and landscape, where the browser allows it; must be called from a tap
+    enter: function () {
+      var d = document.documentElement; if (!d.requestFullscreen || document.fullscreenElement) return;
+      try { d.requestFullscreen({ navigationUI: 'hide' }).then(function () { return screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); }).catch(function () { /* not allowed here */ }); } catch (e) { /* not allowed here */ }
+    },
+    // once per frame; true = the game has to wait until the phone is turned
+    sync: function (playing, m) {
+      if (playing !== shown || m !== mode) { shown = playing; mode = m; reset(); layer.dataset.mode = m; layer.classList.toggle('on', playing); }
+      var wait = on && playing && !anyway && innerHeight > innerWidth; if (rot.classList.contains('on') !== wait) { reset(); rot.classList.toggle('on', wait); } return wait;
+    }
+  };
+})();
+
+</script>
+<script>
 /* src/game.js */
 /* El Gato Victor - game core: renderer, player, weapons, Victors, waves. See SPEC.md. */
 (function () {
@@ -5134,7 +5247,7 @@
     camY: 0, invuln: 0, sprinting: false, land: 0, roll: 0 };
   const guns = {};      // key -> {mag, reserve, unlocked}
   const gun = { cool: 0, bloom: 0, spin: 0, reloadT: 0, switchT: 0, kick: 0, flashT: 0, flashR: 0, flashS: 1, swayX: 0, swayY: 0, emptyT: 0, charge: 0, swing: 0, next: null };
-  const input = { keys: Object.create(null), fire: false };
+  const input = { keys: Object.create(null), fire: false, f: 0, r: 0 };       // f, r: the touch stick
   const enemies = [], rats = [], yarns = [], pickups = [], shocks = [];
   let renderer, scene, camera, world, canvas, muzzleLight, raycaster;
   let unlocked = false, everLocked = false, lockErrors = 0, pendingBegin = false;   // pointer lock bookkeeping
@@ -6006,12 +6119,19 @@
     if (Math.abs(mx) > 400 || Math.abs(my) > 400) return;     // some browsers report a bogus jump right after locking
     player.yaw -= mx * .0021; player.pitch = clamp(player.pitch - my * .0021, -1.5, 1.5); gun.swayX = clamp(gun.swayX - mx * .06, -9, 9); gun.swayY = clamp(gun.swayY - my * .05, -6, 6);
   }
+  // thumbs are less exact than a mouse: while you fire, the aim drifts to the Victor next to the crosshair
+  function touchAim(dt) {
+    if (!V.touch.on || !input.fire || player.hp <= 0) return; let b = null, bd = .965; const d = v1().set(0, 0, -1).applyQuaternion(camera.quaternion);
+    for (const h of inCone(50, .965)) { const c = tA.copy(h.q).sub(camera.position).normalize().dot(d); if (c > bd) { bd = c; b = h.q; } }
+    if (!b) return; const x = b.x - camera.position.x, y = b.y - camera.position.y, z = b.z - camera.position.z, k = damp(7, dt);
+    let a = Math.atan2(-x, -z) - player.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); player.yaw += a * k; player.pitch = lerp(player.pitch, clamp(Math.atan2(y, Math.hypot(x, z)), -1.5, 1.5), k);
+  }
   // ---------------------------------------------------------------- turbo movement
   const T = { run: 21, dash: 55, dashTime: .15, slide: 30, slideTime: .55, jump: 12, slam: -60, gravity: 30, coyote: .1, buffer: .13 };
   const tm = { dash: 3, dashT: 0, dx: 0, dz: 0, slide: false, sx: 0, sz: 0, air: 1, walls: 3, wallT: 0, nx: 0, nz: 0, slam: false, lock: 0, berries: 4, both: 0, alt: {}, slideT: 0, slideCd: 0, spent: false, brew: 0, open: 0, parry: 0, suck: 0, punch: 0, kick: 0, coyote: 0, jumpB: 0, slamT: 0, gT: 0, sv: 0, fast: 0 };
   function jump(v) { const P = player; P.vel.y = v; P.onGround = false; tm.dashT = 0; tm.coyote = 0; tm.jumpB = 0; }
   function wish() {
-    const K = input.keys, f = (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0), r = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0);
+    const K = input.keys, f = input.f + (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0), r = input.r + (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0);
     const l = Math.hypot(f, r) || 1, s = Math.sin(player.yaw), c = Math.cos(player.yaw); return { x: (-s * f + c * r) / l, z: (-c * f - s * r) / l, any: !!(f || r), r: r / l };
   }
   function turboKey(code) {       // edge-triggered moves
@@ -6503,7 +6623,7 @@
 
   function updatePlayer(dt) {
     const K = input.keys, W = WEAPONS[player.weapon], alive = player.hp > 0; let f = 0, r = 0;
-    if (alive) { f = (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0); r = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0); }
+    if (alive) { f = input.f + (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0); r = input.r + (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0); }
     const l = Math.hypot(f, r) || 1, s = Math.sin(player.yaw), c = Math.cos(player.yaw); f /= l; r /= l;
     player.sprinting = (K.ShiftLeft || K.ShiftRight) && f > 0 && !(W.spin && gun.spin > .1);
     let sp = player.sprinting ? SPRINT : WALK; if (W.spin) sp *= lerp(.92, W.slow, gun.spin); else sp *= W.slow;
@@ -6618,6 +6738,7 @@
   // ---------------------------------------------------------------- pointer lock, menu callbacks
   function begin() { pendingBegin = false; G.mode = 'playing'; ui.wrap.style.display = 'block'; hud('hideOverlays'); hud('setGunVisible', true); sfx('startMusic'); lastFrame = performance.now(); }
   function acquire() {
+    if (V.touch.on) { V.touch.enter(); begin(); return; }
     pendingBegin = true;
     if (TEST || unlocked || document.pointerLockElement === canvas || !canvas.requestPointerLock) { if (!canvas.requestPointerLock) unlocked = true; begin(); return; }
     if (!everLocked) setTimeout(() => { if (pendingBegin && !everLocked) { unlocked = true; begin(); } }, 1200);
@@ -6641,12 +6762,20 @@
   function onRestart() { if (G.mode === 'loading' || G.mode === 'playing') return; sfx('init'); resetGame(); G.mode = 'paused'; acquire(); }
 
   function bindInput() {
+    const press = (code) => {
+      input.keys[code] = true; if (mode === 'turbo') turboKey(code);
+      if (code === 'KeyR') reload(); else if (code === 'KeyG') throwRat(); else if (/^(Digit|Numpad)[1-4]$/.test(code)) setWeapon(ORDER[+code.slice(-1) - 1]); else if (code === 'Escape' || code === 'KeyP') pause();
+    };
+    V.touch.init({
+      look: (x, y) => { if (G.mode === 'playing' && player.hp > 0) look(x, y); }, pause, weapon: (i) => { if (G.mode === 'playing' && ORDER[i]) setWeapon(ORDER[i]); },
+      move: (f, r, power) => { input.f = f; input.r = r; if (mode === 'classic') input.keys.ShiftLeft = power > .92 && f > .5; },      // classic: stick all the way forward = sprint
+      down: (k) => { if (G.mode !== 'playing') return; if (k === 'fire') input.fire = true; else if (k === 'alt') altFire(); else press(k); },
+      up: (k) => { if (k === 'fire') input.fire = false; else input.keys[k] = false; }
+    });
     addEventListener('keydown', (e) => {
       if (e.code === 'KeyM' && !e.repeat && V.audio) { sfx('setMuted', !V.audio.muted); return; }
-      if (G.mode !== 'playing') return; input.keys[e.code] = true;
-      if (/^(Space|Arrow|Tab|Quote|Slash)/.test(e.code)) e.preventDefault(); if (e.repeat) return;
-      if (mode === 'turbo') turboKey(e.code);
-      if (e.code === 'KeyR') reload(); else if (e.code === 'KeyG') throwRat(); else if (/^(Digit|Numpad)[1-4]$/.test(e.code)) setWeapon(ORDER[+e.code.slice(-1) - 1]); else if (e.code === 'Escape' || e.code === 'KeyP') pause();
+      if (G.mode !== 'playing') return;
+      if (/^(Space|Arrow|Tab|Quote|Slash)/.test(e.code)) e.preventDefault(); if (!e.repeat) press(e.code);
     });
     addEventListener('keyup', (e) => { input.keys[e.code] = false; });
     document.addEventListener('mousemove', (e) => { if (G.mode === 'playing' && player.hp > 0 && (unlocked || document.pointerLockElement === canvas)) look(e.movementX || 0, e.movementY || 0); });
@@ -6659,7 +6788,7 @@
       else if (!unlocked && !TEST) pause();
     });
     document.addEventListener('pointerlockerror', onLockError);
-    addEventListener('blur', () => { input.fire = false; input.keys = V_keys(); if (!TEST) pause(); });
+    addEventListener('blur', () => { input.fire = false; input.keys = V_keys(); if (!TEST && !V.touch.on) pause(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && !TEST) pause(); });
     addEventListener('resize', resize);
   }
@@ -6674,7 +6803,7 @@
     updateJuice(dt);
     G.time += dt; if (G.endT > 0) { G.endT -= dt; if (G.endT <= 0) { G.endT = 0; endGame(); return; } }
     G.navT = (G.navT || 0) - dt; if (G.navT <= 0) { G.navT = .25; nav.update(); }
-    updatePlayer(dt); updateCamera(dt); updateWeapon(dt); updateWaves(dt);
+    touchAim(dt); updatePlayer(dt); updateCamera(dt); updateWeapon(dt); updateWaves(dt);
     for (let i = 0; i < enemies.length; i++) updateEnemy(enemies[i], dt);
     for (let i = enemies.length - 1; i >= 0; i--) { const e = enemies[i]; if (e.dead && e.t > (e.kind === 'boss' ? 6 : 2.6)) removeEnemy(i); else visualEnemy(e, dt); }
     if (mode === 'turbo') { updateShots(dt); updateToys(dt); updateCombo(dt); }
@@ -6687,7 +6816,8 @@
   function render() { renderer.render(scene, camera); }
   function frame(now) {
     requestAnimationFrame(frame); const dt = clamp((now - lastFrame) / 1000, 0, .05); lastFrame = now;
-    if (G.mode === 'playing') { if (!V.game || !V.game.manual) step(dt * (G.win && G.endT > 3 ? .35 : 1)); }
+    const wait = V.touch.sync(G.mode === 'playing', mode);
+    if (G.mode === 'playing') { if (!wait && (!V.game || !V.game.manual)) step(dt * (G.win && G.endT > 3 ? .35 : 1)); }
     else if (G.mode === 'menu' || G.mode === 'loading') {   // slow orbit behind the menu
       G.time += dt; if (world.update) world.update(dt, G.time); const a = G.time * .07, r = (world.size || 30) * .62; camera.position.set(Math.sin(a) * r, 7.5, Math.cos(a) * r); camera.lookAt(0, 1.5, 0);
     }
