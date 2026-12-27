@@ -36,6 +36,7 @@
   var KEY = 'victor-lang';
   var T = {
     en: {
+      gfx: 'Graphics', gfxFull: 'Normal', gfxLow: 'Old computer', gfxNote: 'Old computer: blurrier pictures, shorter view, fewer effects, but it runs faster.',
       tFire: 'FIRE', tJump: 'JUMP', tAlt: 'TRICK', tReload: 'RELOAD', tDash: 'DASH', tSlide: 'SLIDE', tPunch: 'PUNCH', tKick: 'KICK', tRat: 'RAT', tRotate: 'Please turn your phone sideways!', tAnyway: 'Play like this', touchHelp: 'Left thumb: move · right thumb: look around (also from the buttons) · tap a weapon at the bottom to switch · TURBO: TRICK is the right click, SLIDE in the air slams down, PUNCH at the right moment parries',
       parryCat: 'PARRY!',
       speedDmg: '+{n}% damage',
@@ -62,6 +63,7 @@
       imgError: 'Could not load an image', startError: 'The game could not start (WebGL is required).'
     },
     hu: {
+      gfx: 'Grafika', gfxFull: 'Normál', gfxLow: 'Régi gép', gfxNote: 'Régi gép: homályosabb képek, rövidebb látótáv, kevesebb effekt, viszont gyorsabban fut.',
       tFire: 'TŰZ', tJump: 'UGRÁS', tAlt: 'TRÜKK', tReload: 'TÖLTÉS', tDash: 'DASH', tSlide: 'CSÚSZÁS', tPunch: 'ÜTÉS', tKick: 'RÚGÁS', tRat: 'PATKÁNY', tRotate: 'Fordítsd el a telefont fektetve!', tAnyway: 'Játszom így', touchHelp: 'Bal hüvelykujj: mozgás · jobb hüvelykujj: körülnézés (a gombokról is) · fegyverváltás: koppints alul a fegyverre · TURBO: a TRÜKK a jobb klikk, a CSÚSZÁS a levegőben becsapódás, a jókor nyomott ÜTÉS parry',
       parryCat: 'PARRY!',
       speedDmg: '+{n}% sebzés',
@@ -88,6 +90,7 @@
       imgError: 'Kép betöltése sikertelen', startError: 'A játék nem tudott elindulni (WebGL szükséges).'
     },
     es: {
+      gfx: 'Gráficos', gfxFull: 'Normal', gfxLow: 'Ordenador antiguo', gfxNote: 'Ordenador antiguo: imágenes más borrosas, menos distancia y efectos, pero va más rápido.',
       tFire: 'FUEGO', tJump: 'SALTAR', tAlt: 'TRUCO', tReload: 'CARGAR', tDash: 'DASH', tSlide: 'DESLIZ', tPunch: 'PUÑO', tKick: 'PATADA', tRat: 'RATA', tRotate: '¡Gira el móvil en horizontal!', tAnyway: 'Jugar así', touchHelp: 'Pulgar izquierdo: moverse · pulgar derecho: mirar (también desde los botones) · toca un arma abajo para cambiar · TURBO: TRUCO es el clic derecho, DESLIZ en el aire cae en picado, PUÑO justo a tiempo hace parry',
       parryCat: '¡PARRY!',
       speedDmg: '+{n}% de daño',
@@ -144,7 +147,25 @@
   V.maps = V.maps || {};
   var photos = {};      // shared by all maps, so that switching does not load them again
 
+  /* "Old computer" setting (victor-lowgfx). V.gfx.fit(texture, picture) puts the picture into the texture, a quarter
+     of the size when the setting is on; V.gfx.set() changes all textures that were filled this way. */
+  V.gfx = (function () {
+    var low = false, list = [];
+    try { low = localStorage.getItem('victor-lowgfx') === '1'; } catch (e) { /* storage blocked */ }
+    function put(o) {
+      var w = o.i.naturalWidth, h = o.i.naturalHeight, k = low ? Math.max(o.k, Math.min(1, 128 / Math.max(w, h))) : 1, c = o.i;
+      if (k < 1) { c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext('2d').drawImage(o.i, 0, 0, c.width, c.height); }
+      o.t.dispose(); o.t.image = c; o.t.needsUpdate = true;
+    }
+    return {
+      get low() { return low; },
+      fit: function (t, i, k) { var o = { t: t, i: i, k: k || 0.25 }; list.push(o); put(o); },
+      set: function (v) { low = !!v; try { localStorage.setItem('victor-lowgfx', low ? '1' : '0'); } catch (e) { /* storage blocked */ } list.forEach(put); }
+    };
+  })();
+
   V.createWorld = function (root, mapName, big, stretch) {
+    var low = V.gfx.low;
     if (!V.maps[mapName]) mapName = 'living';
     var SIZE = big ? 45 : 30, scene = new THREE.Group();
     var X = stretch || 1;                // the finished map is pulled X times longer and wider, never higher
@@ -163,7 +184,7 @@
       var t = photos[id] = new THREE.Texture(), i = new Image();
       if (/^b_/.test(name)) t.magFilter = THREE.NearestFilter;      // keep the blocks blocky
       if (!noRepeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      i.onload = function () { t.image = i; t.needsUpdate = true; };
+      i.onload = function () { V.gfx.fit(t, i); };
       i.src = V.assets.photos[name] || V.assets[name];
       return t;
     }
@@ -317,6 +338,46 @@
     };
     var layout = V.maps[mapName](K);
 
+    // cuts a merged mesh into square cells: same vertices, one index list per cell
+    function cut(g, size, few) {
+      var p = g.attributes.position.array, cells = {}, n = p.length / 9;
+      if (n < (few || 60)) size = 1e4;
+      for (var i = 0; i < n; i++) {
+        var j = i * 9, id = Math.floor((p[j] + p[j + 3] + p[j + 6]) / 3 / size) + ':' + Math.floor((p[j + 2] + p[j + 5] + p[j + 8]) / 3 / size);
+        (cells[id] || (cells[id] = [])).push(i * 3, i * 3 + 1, i * 3 + 2);
+      }
+      return Object.keys(cells).map(function (id) {
+        var c = new THREE.BufferGeometry(), ix = cells[id], bb = c.boundingBox = new THREE.Box3(), v = new THREE.Vector3();
+        for (var k in g.attributes) c.setAttribute(k, g.attributes[k]);
+        c.setIndex(p.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(ix, 1) : new THREE.Uint16BufferAttribute(ix, 1));
+        ix.forEach(function (q) { bb.expandByPoint(v.fromArray(p, q * 3)); });
+        c.boundingSphere = bb.getBoundingSphere(new THREE.Sphere());
+        return c;
+      });
+    }
+    function quickRay(parts, owner) {
+      var o = new THREE.Mesh(parts[0], owner.material), sp = new THREE.Sphere();
+      return function (rc, hits) {
+        o.matrixWorld = owner.matrixWorld;
+        for (var i = 0; i < parts.length; i++) {
+          sp.copy(parts[i].boundingSphere).applyMatrix4(o.matrixWorld);
+          if (sp.center.distanceTo(rc.ray.origin) - sp.radius > rc.far) continue;
+          o.geometry = parts[i]; THREE.Mesh.prototype.raycast.call(o, rc, hits);
+        }
+      };
+    }
+    // the same light as the lamps below give, worked out once per corner
+    function bake(g, m) {
+      var n = g.attributes.normal.array, c = g.attributes.color.array, sl = Math.hypot(20, 40, 14), hemi = layout.light || 0.85;
+      for (var i = 0; i < n.length; i += 3) {
+        var x = n[i] / X, y = n[i + 1], z = n[i + 2] / X, l = Math.hypot(x, y, z) || 1, up = y / l * 0.5 + 0.5;
+        var k = hemi * (0.69 + 0.31 * up) + 0.3 * Math.max(0, (x * 20 + y * 40 + z * 14) / l / sl);
+        c[i] *= k; c[i + 1] *= k; c[i + 2] *= k;
+      }
+      var b = new THREE.MeshBasicMaterial({ map: m.map, vertexColors: true, side: m.side, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite, fog: m.fog, alphaTest: m.alphaTest, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits });
+      b.color = m.color; return b;
+    }
+
     /* ---------- build merged meshes ---------- */
     Object.keys(batches).forEach(function (name) {
       var b = batches[name], g = new THREE.BufferGeometry();
@@ -326,35 +387,44 @@
       g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
       g.computeBoundingSphere();
       var m = new THREE.Mesh(g, mats[name]);
+      m.raycast = quickRay(cut(g, 10), m);         // shots only look at the parts of the map they pass
       m.name = 'world-' + name;
       m.receiveShadow = name !== 'glow';
       m.castShadow = name !== 'glow' && !floors[name];
       m.matrixAutoUpdate = false;
       scene.add(m);
       meshes.push(m);
+      if (!low) return;
+      // old computers: light baked into the colours, and pieces that are left out when they are not in view
+      var mt = mats[name].isMeshLambertMaterial ? bake(g, mats[name]) : mats[name];
+      m.visible = false;                           // only for shots
+      cut(g, 45, 1500).forEach(function (c) { var o = new THREE.Mesh(c, mt); o.matrixAutoUpdate = false; scene.add(o); });
     });
 
-    var DUST = 220, dustPos = new Float32Array(DUST * 3);
+    var DUST = low ? 0 : 220, dustPos = new Float32Array(DUST * 3);
     for (var i = 0; i < DUST; i++) dustPos.set([rr(2 - SIZE, SIZE - 2), rr(0.3, 8), rr(2 - SIZE, SIZE - 2)], i * 3);
     var dustGeo = new THREE.BufferGeometry();
     dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
     var dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xffe9c0, size: 0.06, transparent: true, opacity: 0.6, depthWrite: false }));
     dust.frustumCulled = false;
-    scene.add(dust);
+    if (!low) scene.add(dust);
 
     /* ---------- sky, fog, lights ---------- */
     var skyMat = new THREE.MeshBasicMaterial({ map: photo(layout.sky || 'sky', !!layout.sky), side: THREE.BackSide, fog: false, depthWrite: false }), skies = [skyMat.map, null];
     var dome = new THREE.Mesh(new THREE.SphereGeometry(90, 12, 8), skyMat); dome.scale.y = X; scene.add(dome);
     // turbo: a real 360 degree sky photo per map, always centred on the camera and behind everything
     if (big) {
-      dome.geometry.dispose(); dome.geometry = new THREE.SphereGeometry(90, 48, 24); dome.scale.y = 1;
+      dome.geometry.dispose(); dome.geometry = new THREE.SphereGeometry(60, 48, 24); dome.scale.y = 1;
       skyMat.depthTest = false; dome.renderOrder = -1000; dome.frustumCulled = false;
       dome.onBeforeRender = function (r, s, cam) { dome.matrixWorld.makeTranslation(cam.matrixWorld.elements[12], cam.matrixWorld.elements[13], cam.matrixWorld.elements[14]); };
     }
+    // old computers: sky last, only where nothing stands in front of it
+    if (low && big) { skyMat.depthTest = true; dome.renderOrder = 1000; dome.geometry.scale(1.3, 1.3, 1.3); }
     function setSky(turbo) { if (turbo && !skies[1]) skies[1] = photo('sky_' + mapName, true); skyMat.map = skies[turbo ? 1 : 0]; }
     root.background = new THREE.Color(0x9fc4e8);
     var fog = layout.fog || [0xc8d4dc, 40, 160];      // colour, near, far
     root.fog = new THREE.Fog(fog[0], fog[1] * X, fog[2] * X);
+    if (low && big) { root.fog.near = Math.min(root.fog.near, 30); root.fog.far = Math.min(root.fog.far, 78); }
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0xb0b0b0, layout.light || 0.85));
     var sun = new THREE.DirectionalLight(0xffffff, 0.3);
@@ -378,11 +448,25 @@
     var playerStart = new THREE.Vector3(layout.playerStart[0] * X, 0, layout.playerStart[1] * X);
 
     /* ---------- queries ---------- */
+    /* Colliders near a point, in their usual order: a grid of 6 m cells, each with everything up to REACH away from it.
+       Good for a search of radius r as long as the point has not moved more than REACH - r from where it was looked up. */
+    var CELL = 6, REACH = 3, grid = new Map(), found = colliders.length;
+    function nearby(x, z) {
+      if (found !== colliders.length) { grid.clear(); found = colliders.length; }
+      var ix = Math.floor(x / CELL), iz = Math.floor(z / CELL), id = ix * 4096 + iz, l = grid.get(id);
+      if (!l) {
+        l = colliders.filter(function (c) { return c.max.x >= ix * CELL - REACH && c.min.x <= (ix + 1) * CELL + REACH && c.max.z >= iz * CELL - REACH && c.min.z <= (iz + 1) * CELL + REACH; });
+        grid.set(id, l);
+      }
+      return l;
+    }
     function resolve(pos, radius, feetY, height) {
+      var ox = pos.x, oz = pos.z, all = nearby(ox, oz), slack = REACH - radius;
+      if (slack <= 0) all = colliders;
       for (var it = 0; it < 3; it++) {
         var moved = false;
-        for (var i = 0; i < colliders.length; i++) {
-          var b = colliders[i], lo = b.min, hi = b.max;
+        for (var i = 0; i < all.length; i++) {
+          var b = all[i], lo = b.min, hi = b.max;
           if (hi.y <= feetY + 0.301 || lo.y >= feetY + height) continue;
           var cx = Math.max(lo.x, Math.min(pos.x, hi.x)), cz = Math.max(lo.z, Math.min(pos.z, hi.z));
           var dx = pos.x - cx, dz = pos.z - cz, d2 = dx * dx + dz * dz;
@@ -398,18 +482,20 @@
             else pos.z = hi.z + radius;
           }
           moved = true;
+          if (all !== colliders && Math.abs(pos.x - ox) + Math.abs(pos.z - oz) > slack) { all = colliders; i = all.indexOf(b); }      // pushed far: look at everything
         }
         var lim = SIZE - radius;
         pos.x = Math.max(-lim, Math.min(lim, pos.x));
         pos.z = Math.max(-lim, Math.min(lim, pos.z));
         if (!moved) break;
+        if (Math.abs(pos.x - ox) + Math.abs(pos.z - oz) > slack) all = colliders;
       }
       return pos;
     }
     function groundHeight(pos, radius, feetY) {
-      var best = 0;
-      for (var i = 0; i < colliders.length; i++) {
-        var b = colliders[i], top = b.max.y;
+      var best = 0, all = radius < REACH ? nearby(pos.x, pos.z) : colliders;
+      for (var i = 0; i < all.length; i++) {
+        var b = all[i], top = b.max.y;
         if (top <= best || top > feetY + 0.301) continue;
         var dx = pos.x - Math.max(b.min.x, Math.min(pos.x, b.max.x));
         var dz = pos.z - Math.max(b.min.z, Math.min(pos.z, b.max.z));
@@ -419,9 +505,9 @@
     }
     /* underside of the lowest thing above a head at y, so that jumping under a deck stops there */
     function ceiling(pos, radius, y) {
-      var best = Infinity;
-      for (var i = 0; i < colliders.length; i++) {
-        var b = colliders[i], lo = b.min.y;
+      var best = Infinity, all = radius < REACH ? nearby(pos.x, pos.z) : colliders;
+      for (var i = 0; i < all.length; i++) {
+        var b = all[i], lo = b.min.y;
         if (lo >= best || lo < y - 0.05) continue;
         var dx = pos.x - Math.max(b.min.x, Math.min(pos.x, b.max.x)), dz = pos.z - Math.max(b.min.z, Math.min(pos.z, b.max.z));
         if (dx * dx + dz * dz < radius * radius) best = lo;
@@ -465,13 +551,13 @@
         dustPos[j * 3 + 1] = y < 0.1 ? 8 : y;
         dustPos[j * 3] += Math.sin(t * 0.5 + j) * dt * 0.1;
       }
-      dustGeo.attributes.position.needsUpdate = true;
+      if (DUST) dustGeo.attributes.position.needsUpdate = true;
     }
 
     return {
       size: SIZE, colliders: colliders, meshes: meshes, spawns: spawns, pickupSpots: pickupSpots,
       playerStart: playerStart, resolve: resolve, groundHeight: groundHeight, blocked: blocked, update: update, setSky: setSky,
-      name: mapName, big: !!big, stretch: X, isWater: function (x, z) { return isWater(x / X, z / X); }, ceiling: ceiling, dispose: dispose
+      name: mapName, big: !!big, low: low, stretch: X, isWater: function (x, z) { return isWater(x / X, z / X); }, ceiling: ceiling, dispose: dispose
     };
   };
 })();
@@ -4552,7 +4638,7 @@
     '.vh-face{filter:none;border:4px ridge gold;background:#fff}',
     '.vh button,.vh button.alt{font-family:Arial,"Liberation Sans",sans-serif;font-weight:400;font-size:calc(var(--u)*2.1);color:#000;background:#dcdcdc;border:3px outset #eee;border-radius:0;box-shadow:none;padding:4px 18px}',
     '.vh button:hover,.vh button.alt:hover{background:#eee;transform:none}.vh button:active{transform:none;border-style:inset;box-shadow:none}',
-    '.vh button[aria-pressed=true]{background:#ff0}',
+    '.vh button[aria-pressed=true],.vh button[aria-pressed=true]:hover{background:#ff0}',
     '.vh-keys div,.vh-stats div{background:#fff;color:#000;border-radius:0;border:1px solid #000}.vh-stats b{color:red;text-shadow:none}',
     '.vh-keys kbd{border-radius:0;box-shadow:none;border:2px outset #eee;background:#ddd}',
     '.vh-combo{left:50%;top:calc(var(--u)*6);transform:translateX(-50%);text-align:center;min-width:calc(var(--u)*17);display:none}.vh-combo .vh-bar{height:8px}.vh-combo .vh-fill{background:lime}',
@@ -4570,6 +4656,7 @@
     '.vh .vh-guns button{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px;font-size:calc(var(--u)*1.35);white-space:normal}',
     '.vh-guns img{height:calc(var(--u)*7);max-width:100%;object-fit:contain}.vh-guns b{color:#00f;font-size:1.15em}.vh-guns em{color:red}.vh-guns small{font-size:.95em;line-height:1.25}',
     '.vh-yt{position:relative;display:block;width:fit-content;margin:0 auto;cursor:pointer;pointer-events:auto}.vh-yt svg{position:absolute;right:6%;bottom:9%;width:calc(var(--u)*2.5);height:auto;filter:drop-shadow(0 1px 2px #000)}.vh-yt:hover svg{transform:scale(1.2)}.vh-yt:focus-visible{outline:3px solid #ff0}',
+    '.vh-ov .vh-fxrow,.vh-ov .vh-langs{margin-bottom:calc(var(--u)*1.6)}.vh-gfxnote{font-size:calc(var(--u)*1.5);margin-bottom:calc(var(--u)*2)}',
     '.vh .vh-huge{display:block;margin:0 auto 10px;padding:6px 22px;font-size:calc(var(--u)*2)}.vh .vh-huge small{display:block;font-size:.65em}.vh .vh-huge[aria-pressed=true]{background:#ff0}',
     '.vh-arsenal .vh-panel{width:97vw}.vh-arsenal .vh-guns{grid-template-columns:repeat(8,1fr);gap:5px;margin-bottom:6px}.vh .vh-arsenal .vh-guns button{padding:6px 2px;gap:2px;font-size:calc(var(--u)*1.35)}',
     '.vh-arsenal .vh-guns img{height:calc(var(--u)*6.5)}.vh-arsenal .vh-guns small{display:none}.vh-desc{background:#ddd;border:3px outset #fff;color:#000;min-height:calc(var(--u)*7.2);padding:6px 14px;margin:0 auto 8px;max-width:92%;text-align:center;font-size:calc(var(--u)*1.7);line-height:1.3;box-sizing:border-box}.vh-desc b{color:#00f;display:block}.vh .vh-arsenal .vh-title{font-size:calc(var(--u)*2.8);margin:0}.vh .vh-arsenal .vh-sub{margin:0 0 4px;font-size:calc(var(--u)*1.5)}',
@@ -4675,7 +4762,7 @@
     buildPick();
     buildMaps();
     el.end = overlay('<div class="vh-endbody"></div>', [['again', 'onRestart'], ['menu', 'onMenu', true], ['settings', openSettings, true]]);
-    el.settings = overlay('<h1 class="vh-title vh-out">' + tx('settings') + '</h1><p class="vh-sub vh-out">' + tx('language') + '</p><div class="vh-langs"></div><p class="vh-sub vh-out">' + tx('flashes') + '</p><div class="vh-langs vh-fxrow"></div>',
+    el.settings = overlay('<h1 class="vh-title vh-out">' + tx('settings') + '</h1><p class="vh-sub vh-out">' + tx('language') + '</p><div class="vh-langs"></div><p class="vh-sub vh-out">' + tx('flashes') + '</p><div class="vh-langs vh-fxrow"></div><p class="vh-sub vh-out">' + tx('gfx') + '</p><div class="vh-langs vh-gfxrow"></div><p class="vh-gfxnote vh-out">' + tx('gfxNote') + '</p>',
       [['back', closeSettings]]);
     el.settings.style.zIndex = 51;
     if (V.assets && V.assets.photos) [el.menu, el.pause, el.end, el.settings, el.pick, el.maps].forEach(function (o, i) {
@@ -4695,6 +4782,9 @@
         try { localStorage.setItem('victor-lowfx', o[1]); } catch (e) { /* storage blocked */ }
         markFx();
       }, true).dataset.fx = o[1];
+    });
+    [['gfxFull', '0'], ['gfxLow', '1']].forEach(function (o) {
+      button(q(el.settings, '.vh-gfxrow'), o[0], function () { if (V.gfx.low !== (o[1] === '1') && cb.onGfx) cb.onGfx(o[1] === '1'); markFx(); }, true).dataset.gfx = o[1];
     });
     markFx();
     applyLang();
@@ -4833,7 +4923,7 @@
   }
 
   function setLines(v) {
-    v = Math.round(Math.max(0, Math.min(1, v)) * (lowFx ? 4 : 10)) / 10;
+    v = V.gfx.low ? 0 : Math.round(Math.max(0, Math.min(1, v)) * (lowFx ? 4 : 10)) / 10;       // the lines are costly to draw
     if (!changed('lines', v)) return;
     el.lines.style.opacity = v;
     el.lines.style.visibility = v ? 'visible' : 'hidden';
@@ -4854,10 +4944,13 @@
 
   function markFx() {
     el.settings.querySelectorAll('[data-fx]').forEach(function (b) { b.setAttribute('aria-pressed', (b.dataset.fx === '1') === lowFx); });
+    el.settings.querySelectorAll('[data-gfx]').forEach(function (b) { b.setAttribute('aria-pressed', (b.dataset.gfx === '1') === V.gfx.low); });
   }
 
 
+  var speedAt = 0;
   function setSpeed(kmh, bonus) {
+    if (V.gfx.low) { var now = performance.now(); if (now - speedAt < 150) return; speedAt = now; }      // every new text costs a layout
     if (!changed('speed', kmh + '/' + bonus + V.t('speedDmg'))) return;
     var s = q(el.combo, '.vh-speed'); s.textContent = kmh + ' km/h'; s.appendChild(document.createElement('br')); s.appendChild(document.createTextNode(V.t('speedDmg', { n: bonus })));
     s.style.color = bonus > 0 ? 'hsl(' + Math.round(120 - bonus * 1.2) + ',100%,32%)' : '';
@@ -5266,10 +5359,10 @@
     const d = x.getImageData(0, 0, aw, ah).data;
     alphaMap = new Uint8Array(aw * ah);
     for (let i = 0; i < alphaMap.length; i++) alphaMap[i] = d[i * 4 + 3];
-    victorTex = new T3.Texture(img);
+    victorTex = new T3.Texture();
     victorTex.encoding = renderer.outputEncoding;
     victorTex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-    victorTex.needsUpdate = true;
+    V.gfx.fit(victorTex, img, .5);
   }
   // u from left, v from top
   function solidAt(u, v) {
@@ -5289,7 +5382,7 @@
       g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(0.55, 'rgba(0,0,0,.4)'); g.addColorStop(1, 'rgba(0,0,0,0)');
       x.fillStyle = g; x.fillRect(0, 0, 64, 64);
     });
-    const load = (src) => { const i = new Image(), t = new T3.Texture(); t.encoding = renderer.outputEncoding; i.onload = () => { t.image = i; t.needsUpdate = true; }; i.src = src; return t; };
+    const load = (src) => { const i = new Image(), t = new T3.Texture(); t.encoding = renderer.outputEncoding; i.onload = () => { V.gfx.fit(t, i, .5); }; i.src = src; return t; };
     yarnTex = load(V.assets.photos.yarn);
     ringTex = load(V.assets.flash); ringTex.wrapS = T3.RepeatWrapping; ringTex.repeat.set(14, 1);
   }
@@ -5298,7 +5391,7 @@
   const FUR = 0, STAR = 1, SPARK = 2, ZED = 3, BILL = 4;
   const fx = (function () {
     const N = 1500, P = [];
-    let geo, points, head = 0, uni;
+    let geo, points, head = 0, uni, half = 0;
     const A = {};
     function init() {
       // square photo scraps as particles, nobody bothered to cut them out
@@ -5335,15 +5428,16 @@
       for (let i = 0; i < N; i++) P.push({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g: 0, drag: 0, size: 0, grow: 0, type: 0, rot: 0, spin: 0, r: 1, gr: 1, b: 1, a: 1 });
     }
     function emit(type, x, y, z, vx, vy, vz, size, life, color, o) {
+      if (V.gfx.low && size < 1.5 && (half = (half + 1) % 3)) return;        // old computers: every third small one
       const p = P[head]; head = (head + 1) % N; o = o || {};
       p.type = type; p.x = x; p.y = y; p.z = z; p.vx = vx; p.vy = vy; p.vz = vz; p.size = size; p.life = p.max = life;
       p.r = (color >> 16 & 255) / 255; p.gr = (color >> 8 & 255) / 255; p.b = (color & 255) / 255; p.a = o.a === undefined ? 1 : o.a;
       p.g = o.g || 0; p.drag = o.drag || 0; p.grow = o.grow || 0; p.spin = o.spin || 0; p.rot = o.rot === undefined ? rnd(0, 6.28) : o.rot;
     }
     function update(dt) {
+      let n = 0;                                  // only the living ones are sent and drawn
       for (let i = 0; i < N; i++) {
-        const p = P[i], j = i * 3, k = i * 4;
-        if (p.life <= 0) { A.dat[j] = 0; continue; }
+        const p = P[i]; if (p.life <= 0) continue; const j = n * 3, k = n * 4; n++;
         p.life -= dt;
         const f = Math.max(0, 1 - p.drag * dt);
         p.vx *= f; p.vz *= f; p.vy = p.vy * f - p.g * dt;
@@ -5353,7 +5447,8 @@
         A.col[k] = p.r; A.col[k + 1] = p.gr; A.col[k + 2] = p.b; A.col[k + 3] = p.a;
         A.dat[j] = p.life > 0 ? p.size : 0; A.dat[j + 1] = p.type; A.dat[j + 2] = p.rot;
       }
-      geo.attributes.position.needsUpdate = geo.attributes.pcol.needsUpdate = geo.attributes.pdat.needsUpdate = true;
+      geo.setDrawRange(0, n); points.visible = n > 0; if (!n) return;
+      for (const a of [geo.attributes.position, geo.attributes.pcol, geo.attributes.pdat]) { a.updateRange.count = n * a.itemSize; a.needsUpdate = true; }
     }
     return { init, emit, update, clear() { for (const p of P) p.life = 0; }, setScale(s) { uni.scale.value = s; } };
   })();
@@ -5822,7 +5917,7 @@
   function initRats() {
     const i = new Image(), t = new T3.Texture(); t.encoding = renderer.outputEncoding;
     ratMat = new T3.MeshBasicMaterial({ map: t, transparent: true, alphaTest: .35, side: T3.DoubleSide });
-    i.onload = () => { t.image = i; t.needsUpdate = true; ratAspect = i.naturalWidth / i.naturalHeight; }; i.src = V.assets.rat;
+    i.onload = () => { V.gfx.fit(t, i, .5); ratAspect = i.naturalWidth / i.naturalHeight; }; i.src = V.assets.rat;
     ratGeo = new T3.PlaneGeometry(1, 1);
   }
   function addRat(o) {
@@ -5919,7 +6014,7 @@
     const L = (c, e) => new T3.MeshLambertMaterial({ color: c, emissive: e || 0 });
     const mk = (g, m, x, y, z) => { const o = new T3.Mesh(g, m); o.position.set(x || 0, y || 0, z || 0); o.castShadow = true; return o; };
     const flat = (name) => {                     // a spinning photo is a perfectly good 3D model
-      const i = new Image(), t = new T3.Texture(); i.onload = () => { t.image = i; t.needsUpdate = true; }; i.src = V.assets.photos[name];
+      const i = new Image(), t = new T3.Texture(); i.onload = () => { V.gfx.fit(t, i); }; i.src = V.assets.photos[name];
       const o = new T3.Mesh(new T3.PlaneGeometry(.95, .95), new T3.MeshBasicMaterial({ map: t, side: T3.DoubleSide })); o.position.y = .55;
       const g = new T3.Group(); g.add(o); return g;
     };
@@ -6065,7 +6160,7 @@
     const p = h.point; let nx = -dir.x, ny = -dir.y, nz = -dir.z;
     if (h.face) {
       tA.copy(h.face.normal).transformDirection(h.object.matrixWorld); if (tA.dot(dir) > 0) tA.negate(); nx = tA.x; ny = tA.y; nz = tA.z;
-      if (!h.object.isInstancedMesh) { const m = marks[markHead]; markHead = (markHead + 1) % marks.length; m.visible = true; m.position.copy(p).addScaledVector(tA, .012); m.quaternion.setFromUnitVectors(Zup.z, tA); m.scale.setScalar(rnd(.035, .055)); }
+      if (!h.object.isInstancedMesh) { const m = marks[markHead]; markHead = (markHead + 1) % (V.gfx.low ? 12 : marks.length); m.visible = true; m.position.copy(p).addScaledVector(tA, .012); m.quaternion.setFromUnitVectors(Zup.z, tA); m.scale.setScalar(rnd(.035, .055)); }
     }
     for (let i = 0; i < 5; i++) fx.emit(SPARK, p.x + nx * .05, p.y + ny * .05, p.z + nz * .05, nx * 3 + rnd(-2, 2), ny * 3 + rnd(-.5, 2.5), nz * 3 + rnd(-2, 2), rnd(.05, .1), rnd(.15, .35), pick([0xffe28a, 0xffb347, 0xffffff]), { g: 9 });
     fx.emit(FUR, p.x + nx * .1, p.y + ny * .1, p.z + nz * .1, nx * .6, ny * .6 + .3, nz * .6, .2, .45, 0xcfc6b8, { grow: .7, a: .45 });
@@ -6186,7 +6281,7 @@
   const shots = [];
   const shotTex = {};
   function photoTex(key) {
-    if (!shotTex[key]) { const i = new Image(), t = new T3.Texture(); t.encoding = renderer.outputEncoding; i.onload = () => { t.image = i; t.needsUpdate = true; }; i.src = V.assets[key] || (V.assets.foes || {})[key] || V.assets.photos.card; shotTex[key] = new T3.MeshBasicMaterial({ map: t, transparent: true, alphaTest: .3, side: T3.DoubleSide }); }
+    if (!shotTex[key]) { const i = new Image(), t = new T3.Texture(); t.encoding = renderer.outputEncoding; i.onload = () => { V.gfx.fit(t, i, .5); }; i.src = V.assets[key] || (V.assets.foes || {})[key] || V.assets.photos.card; shotTex[key] = new T3.MeshBasicMaterial({ map: t, transparent: true, alphaTest: .3, side: T3.DoubleSide }); }
     return shotTex[key];
   }
   function launch(W) {
@@ -6235,7 +6330,7 @@
   }
   function updateStreaks(dt, sp) {
     const lvl = clamp((sp - 22) / 24, 0, 1), P = player, d = v1().copy(P.vel);
-    streakT += dt * lvl * (hud('isLowFx') ? 25 : 120);
+    streakT += dt * lvl * (V.gfx.low ? 0 : hud('isLowFx') ? 25 : 120);
     if (sp > 1) { d.divideScalar(sp); let a = v1().set(-d.z, 0, d.x); if (a.lengthSq() < .01) a.set(1, 0, 0); a.normalize(); const b = v1().crossVectors(d, a);
       for (; streakT >= 1; streakT--) {
         const s = streaks[streakN = (streakN + 1) % STREAKS], an = rnd(0, 6.28), r = rnd(1.3, 5), ahead = rnd(7, 20);
@@ -6713,8 +6808,8 @@
   }
   // builds another map in place of the current one; everything that belongs to a game is cleared by resetGame
   function setMap(name, big = mode === 'turbo', stretch = 1) {
-    if (!name || !V.maps[name] || world.name === name && world.big === big && world.stretch === stretch) return;
-    world.dispose(); world = V.createWorld(scene, name, big, stretch); nav.init(); camera.far = stretch > 1 ? 470 : 260; camera.updateProjectionMatrix(); renderer.compile(scene, camera);
+    if (!name || !V.maps[name] || world.name === name && world.big === big && world.stretch === stretch && world.low === V.gfx.low) return;
+    world.dispose(); world = V.createWorld(scene, name, big, stretch); nav.init(); camera.far = V.gfx.low && big ? 80 : stretch > 1 ? 470 : 260; camera.updateProjectionMatrix(); renderer.compile(scene, camera);
   }
   function setMode(m) {
     mode = m; M = MODES[m]; ORDER = M.order; TOTAL_WAVES = M.waves.length; G.best = 0; try { G.best = +localStorage.getItem(BEST_KEY + M.best) || 0; } catch (e) { /* storage blocked */ }
@@ -6792,8 +6887,20 @@
     document.addEventListener('visibilitychange', () => { if (document.hidden && !TEST) pause(); });
     addEventListener('resize', resize);
   }
+  // old computers: fewer pixels, and fewer still while the game runs below about 45 pictures a second
+  const lowRes = { k: .62, t: 0, n: 0, good: 0, wait: 4 };
+  function tuneRes(ms) {
+    if (!V.gfx.low || ms > 400) return; lowRes.t += ms; if (++lowRes.n < 45) return; const avg = lowRes.t / lowRes.n; lowRes.t = lowRes.n = 0;
+    if (avg > 22 && lowRes.k > .36) { lowRes.k = Math.max(.35, lowRes.k * .85); lowRes.good = 0; lowRes.wait *= 2; resize(); }
+    else if (avg < 17.5 && lowRes.k < .62) { if (++lowRes.good >= lowRes.wait) { lowRes.k = Math.min(.62, lowRes.k / .85); lowRes.good = 0; resize(); } } else lowRes.good = 0;
+  }
+  function onGfx(low) {
+    V.gfx.set(low); if (G.mode === 'menu' && !TEST) { location.reload(); return; }       // smooth edges can only be switched while starting
+    lights(); lowRes.k = .62; lowRes.wait = 4; setMap(world.name, world.big, world.stretch); if (world.setSky) world.setSky(mode === 'turbo'); resize();
+  }
+  function lights() { muzzleLight.visible = boomLight.visible = !V.gfx.low; }
   function resize() {
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    renderer.setPixelRatio(V.gfx.low ? Math.min(devicePixelRatio || 1, 1) * lowRes.k : Math.min(devicePixelRatio || 1, 1.5)); renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
     fx.setScale(renderer.domElement.height / 2 / Math.tan(BASE_FOV * Math.PI / 360)); layoutGun();
   }
 
@@ -6815,7 +6922,7 @@
   function step(dt) { for (let n = Math.max(1, Math.ceil(dt * 59)), i = 0; i < n && G.mode === 'playing'; i++) tick(dt / n); }
   function render() { renderer.render(scene, camera); }
   function frame(now) {
-    requestAnimationFrame(frame); const dt = clamp((now - lastFrame) / 1000, 0, .05); lastFrame = now;
+    requestAnimationFrame(frame); const dt = clamp((now - lastFrame) / 1000, 0, .05); if (G.mode === 'playing') tuneRes(now - lastFrame); lastFrame = now;
     const wait = V.touch.sync(G.mode === 'playing', mode);
     if (G.mode === 'playing') { if (!wait && (!V.game || !V.game.manual)) step(dt * (G.win && G.endT > 3 ? .35 : 1)); }
     else if (G.mode === 'menu' || G.mode === 'loading') {   // slow orbit behind the menu
@@ -6830,13 +6937,13 @@
   }
   async function boot() {
     canvas = document.createElement('canvas'); canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;display:block;z-index:0;outline:none'; document.body.appendChild(canvas); document.body.style.margin = '0'; document.body.style.overflow = 'hidden';
-    renderer = new T3.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: TEST });
+    renderer = new T3.WebGLRenderer({ canvas, antialias: !V.gfx.low, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: TEST });
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = T3.PCFSoftShadowMap; renderer.outputEncoding = T3.LinearEncoding;   // world.js colours are authored for this
     scene = new T3.Scene(); camera = new T3.PerspectiveCamera(BASE_FOV, innerWidth / innerHeight, .08, 260); camera.rotation.order = 'YXZ'; raycaster = new T3.Raycaster();
     player.pos = v1(); player.vel = v1(); tA = v1(); tB = v1(); tC = v1(); tD = v1(); tM = new T3.Matrix4();
     for (const k in V.foes || {}) KINDS[k] = V.foes[k].stats;
     world = V.createWorld(scene, startMap()); makeTextures();
-    muzzleLight = new T3.PointLight(0xffc870, 0, 12, 2); scene.add(muzzleLight); boomLight = new T3.PointLight(0xffffff, 0, 22, 2); scene.add(boomLight);
+    muzzleLight = new T3.PointLight(0xffc870, 0, 12, 2); scene.add(muzzleLight); boomLight = new T3.PointLight(0xffffff, 0, 22, 2); scene.add(boomLight); lights();
     catGeo = new T3.PlaneGeometry(1, 1); catGeo.translate(0, .5, 0); flatGeo = new T3.PlaneGeometry(1, 1); flatGeo.rotateX(-Math.PI / 2);
     yarnGeo = new T3.SphereGeometry(1, 16, 12); for (let i = 0; i < 4; i++) yarnMats.push(new T3.MeshBasicMaterial({ map: yarnTex }));
     initRats();
@@ -6847,7 +6954,7 @@
     for (const k of ['balloon', 'box', 'clock', 'pointer', 'nursecap']) photoTex(k);
     bindInput();
     try { G.best = +localStorage.getItem(BEST_KEY) || 0; } catch (e) { G.best = 0; }
-    hud('init', { onStart, onTurbo, onResume, onRestart, onMenu }); if (!TEST) hud('showMenu');
+    hud('init', { onGfx, onStart, onTurbo, onResume, onRestart, onMenu }); if (!TEST) hud('showMenu');
     ui.imgs = {}; const imgs = await Promise.all([loadImage(V.assets.victor)].concat(ALL.map((k) => loadImage(V.assets[k])))); ALL.forEach((k, i) => { ui.imgs[k] = imgs[i + 1]; });
     prepareVictor(imgs[0]); resize(); showGun(); hud('setGunVisible', false);
     const warm = makeVisual(); releaseVisual(warm); scene.updateMatrixWorld(true); renderer.compile(scene, camera);   // avoid a hitch on the first Victor
